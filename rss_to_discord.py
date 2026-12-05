@@ -392,7 +392,7 @@ YOUTUBE_RULES = (
     "- 사용법, 다운로드 버전 안내 같은 가이드 영상\n"
     "- 콜라보, 이벤트, 굿즈, 체험판 홍보\n"
     "- '~를 즐겨 보세요'처럼 본체나 기존 게임을 홍보만 하는 영상\n\n"
-    "예시 (목록에 같은 사건이 없다고 가정):\n"
+    "예시:\n"
     "별의 커비 월드 비욘드 2nd 트레일러 -> 0\n"
     "마리오 카트 월드 Ver.1.9.0 업데이트 소개 영상 -> 0\n"
     "콜 오브 듀티: 모던 워페어 4 | Nintendo Switch 2 Trailer -> 0\n"
@@ -420,7 +420,7 @@ OFFICIAL_RULES = (
     "L (보내지 않음):\n"
     "- [대상 게임]이 아닌 게임에 관한 공지\n"
     "- 여러 서드파티 신작을 모아 소개하는 공지 (e숍 신작 정보 등)\n\n"
-    "예시 (목록에 같은 사건이 없다고 가정):\n"
+    "예시:\n"
     "「Pokémon Pokopia 익스팬션 패스」 제2탄의 최신 정보 공개! -> 0\n"
     "『별의 커비 월드 비욘드』의 발매가 2027년 3월 4일로 결정되었습니다. -> 0\n"
     "『Monster Hunter Wilds』 오늘 발매! -> 0\n"
@@ -431,73 +431,8 @@ OFFICIAL_RULES = (
 )
 
 
-def ai_check(title, recent, kind, description=""):
-    """
-    kind: "official" 또는 "youtube" (둘 다 중복 + 전송 여부 판단)
-    description: 유튜브 영상 설명 (중요도 판단 참고용)
-    반환값:
-    ('dup', 기존 제목): 같은 사건
-    ('low', None): 보내지 않을 소식 (대상 게임 아님, 중요하지 않은 영상)
-    ('new', None): 보낼 소식
-    ('error', None): AI 검사 실패
-    """
-
-    if not ANTHROPIC_API_KEY:
-        print("ANTHROPIC_API_KEY가 없어 AI 검사를 할 수 없습니다.")
-        return "error", None
-
-    recent = recent[-AI_MAX_TITLES:]
-
-    listing = "\n".join(
-        f"{index + 1}. {original_title}"
-        for index, (_, original_title) in enumerate(recent)
-    ) or "(없음)"
-
-    if kind == "direct":
-        task = (
-            "너는 닌텐도 소식의 엄격한 중복 판별기다.\n"
-            "새 소식은 닌텐도 다이렉트 방송 영상이다. "
-            "기존 발송 목록에 같은 방송을 알린 소식이 있는지만 판단한다.\n\n"
-            + DUPLICATE_RULES
-            + "반드시 아래 중 하나만 출력하라.\n"
-            "숫자 = 기존 발송 목록에서 같은 사건인 소식의 번호\n"
-            "0 = 새로운 소식\n"
-        )
-    elif kind == "official":
-        task = (
-            "너는 닌텐도 소식의 뉴스 큐레이터이자 엄격한 중복 판별기다.\n"
-            "먼저 중복인지 판단하고, 중복이 아니면 보낼 소식인지 판단한다.\n\n"
-            + DUPLICATE_RULES
-            + GAME_RULES
-            + OFFICIAL_RULES
-            + "반드시 아래 중 하나만 출력하라.\n"
-            "숫자 = 기존 발송 목록에서 같은 사건인 소식의 번호\n"
-            "L = 새롭지만 보내지 않을 소식\n"
-            "0 = 새롭고 보낼 소식\n"
-        )
-    else:
-        task = (
-            "너는 닌텐도 전문 유튜버들을 위한 뉴스 큐레이터이자 엄격한 중복 판별기다.\n"
-            "먼저 중복인지 판단하고, 중복이 아니면 중요도를 판단한다.\n\n"
-            + DUPLICATE_RULES
-            + GAME_RULES
-            + YOUTUBE_RULES
-            + "반드시 아래 중 하나만 출력하라.\n"
-            "숫자 = 기존 발송 목록에서 같은 사건인 소식의 번호\n"
-            "L = 새롭지만 중요하지 않은 영상\n"
-            "0 = 새롭고 중요한 영상\n"
-        )
-
-    prompt = (
-        task
-        + "설명, 마크다운, 따옴표 없이 판정값 하나만 출력하라.\n\n"
-        f"기존 발송 목록:\n{listing}\n\n"
-        f"새 소식 제목:\n{title}\n"
-    )
-
-    if description:
-        prompt += f"\n영상 설명 (참고용):\n{description[:300]}\n"
-
+def ai_ask(prompt):
+    """AI에게 묻고 답 문자열(대문자)을 돌려준다. 실패하면 None."""
     body = json.dumps({
         "model": AI_MODEL,
         "max_tokens": 1024,
@@ -518,39 +453,128 @@ def ai_check(title, recent, kind, description=""):
     try:
         with urllib.request.urlopen(req, timeout=20) as response:
             data = json.load(response)
-
-        answer = "".join(
-            block.get("text", "")
-            for block in data.get("content", [])
-            if block.get("type") == "text"
-        ).strip().upper()
-
-        answer = re.sub(r"^[`\s]+|[`\s]+$", "", answer)
-
-        if answer.startswith("L"):
-            # 다이렉트는 중요도를 보지 않으므로 L이 나와도 전송
-            return ("new", None) if kind == "direct" else ("low", None)
-
-        match = re.match(r"\d+", answer)
-
-        if match:
-            number = int(match.group())
-
-            if number == 0:
-                return "new", None
-
-            if 1 <= number <= len(recent):
-                return "dup", recent[number - 1][1]
-
-            # 목록에 없는 번호: 중복이라고 본 것이므로 보내지 않음
-            return "dup", f"(AI가 없는 번호 {number}를 답함)"
-
-        print(f"AI가 예상하지 못한 답변을 반환했습니다: {answer!r}")
-        return "error", None
-
     except Exception as exc:
         print(f"AI 판단 실패, 발송을 보류합니다: {exc}")
+        return None
+
+    answer = "".join(
+        block.get("text", "")
+        for block in data.get("content", [])
+        if block.get("type") == "text"
+    ).strip().upper()
+
+    return re.sub(r"^[`\s]+|[`\s]+$", "", answer)
+
+
+def ai_duplicate(title, recent, description=""):
+    """
+    1단계: 중복만 판단한다. (전송 여부 판단과 섞지 않아야 중복을 덜 놓친다)
+    반환값: ('dup', 기존 제목) / ('new', None) / ('error', None)
+    """
+    if not recent:
+        return "new", None
+
+    recent = recent[-AI_MAX_TITLES:]
+    listing = "\n".join(
+        f"{index + 1}. {original_title}"
+        for index, (_, original_title) in enumerate(recent)
+    )
+
+    prompt = (
+        "너는 닌텐도 소식의 엄격한 중복 판별기다.\n"
+        "같은 소식이 디스코드에 두 번 올라가는 것을 반드시 막아야 한다.\n"
+        "새 소식이 기존 발송 목록의 소식과 같은 사건인지만 판단한다.\n\n"
+        + DUPLICATE_RULES
+        + "반드시 아래 중 하나만 출력하라.\n"
+        "숫자 = 기존 발송 목록에서 같은 사건인 소식의 번호\n"
+        "0 = 목록에 같은 사건이 없는 새로운 소식\n"
+        "설명, 마크다운, 따옴표 없이 판정값 하나만 출력하라.\n\n"
+        f"기존 발송 목록:\n{listing}\n\n"
+        f"새 소식 제목:\n{title}\n"
+    )
+    if description:
+        prompt += f"\n새 소식 설명 (참고용):\n{description[:300]}\n"
+
+    answer = ai_ask(prompt)
+    if answer is None:
         return "error", None
+
+    match = re.match(r"\d+", answer)
+    if not match:
+        print(f"AI가 예상하지 못한 답변을 반환했습니다 (중복 판단): {answer!r}")
+        return "error", None
+
+    number = int(match.group())
+    if number == 0:
+        return "new", None
+    if 1 <= number <= len(recent):
+        return "dup", recent[number - 1][1]
+    # 목록에 없는 번호: 중복이라고 본 것이므로 보내지 않음
+    return "dup", f"(AI가 없는 번호 {number}를 답함)"
+
+
+def ai_important(title, kind, description=""):
+    """
+    2단계: 보낼 소식인지 판단한다. (kind: "youtube" 또는 "official")
+    반환값: ('new', None) / ('low', None) / ('error', None)
+    """
+    if kind == "official":
+        task = (
+            "너는 닌텐도 소식의 뉴스 큐레이터다.\n"
+            + GAME_RULES
+            + OFFICIAL_RULES
+            + "반드시 아래 중 하나만 출력하라.\n"
+            "0 = 보낼 소식\n"
+            "L = 보내지 않을 소식\n"
+        )
+    else:
+        task = (
+            "너는 닌텐도 전문 유튜버들을 위한 뉴스 큐레이터다.\n"
+            + GAME_RULES
+            + YOUTUBE_RULES
+            + "반드시 아래 중 하나만 출력하라.\n"
+            "0 = 보낼 영상\n"
+            "L = 보내지 않을 영상\n"
+        )
+
+    prompt = (
+        task
+        + "설명, 마크다운, 따옴표 없이 판정값 하나만 출력하라.\n\n"
+        f"새 소식 제목:\n{title}\n"
+    )
+    if description:
+        prompt += f"\n영상 설명 (참고용):\n{description[:300]}\n"
+
+    answer = ai_ask(prompt)
+    if answer is None:
+        return "error", None
+    if answer.startswith("L"):
+        return "low", None
+    if answer.startswith("0"):
+        return "new", None
+
+    print(f"AI가 예상하지 못한 답변을 반환했습니다 (전송 판단): {answer!r}")
+    return "error", None
+
+
+def ai_check(title, recent, kind, description=""):
+    """
+    kind: "official", "youtube", "direct"(중복만 판단)
+    반환값:
+    ('dup', 기존 제목): 같은 사건
+    ('low', None): 보내지 않을 소식 (대상 게임 아님, 중요하지 않은 영상)
+    ('new', None): 보낼 소식
+    ('error', None): AI 검사 실패
+    """
+    if not ANTHROPIC_API_KEY:
+        print("ANTHROPIC_API_KEY가 없어 AI 검사를 할 수 없습니다.")
+        return "error", None
+
+    verdict, match = ai_duplicate(title, recent, description)
+    if verdict != "new" or kind == "direct":
+        return verdict, match
+
+    return ai_important(title, kind, description)
 
 
 def make_embed(item):
@@ -621,18 +645,22 @@ def post(url, payload, headers):
 
 
 def send(item):
+    """
+    하나 이상의 채널에 전송되면 True.
+    일부 채널만 실패해도 다시 보내지 않는다. (성공한 채널에 같은 소식이 또 올라가는 것을 막기 위해)
+    실패한 채널 수는 item["send_failed"]에 남긴다.
+    """
     payload = {"embeds": [make_embed(item)]}
-    destinations = 0
-    success = True
+    succeeded = 0
+    failed = 0
 
     if WEBHOOK_URL:
-        destinations += 1
-        success = post(
-            WEBHOOK_URL, payload, {"User-Agent": "news-bot"}
-        ) and success
+        if post(WEBHOOK_URL, payload, {"User-Agent": "news-bot"}):
+            succeeded += 1
+        else:
+            failed += 1
 
     for channel_id in CHANNEL_IDS:
-        destinations += 1
         channel_success = post(
             f"https://discord.com/api/v10/channels/{channel_id}/messages",
             payload,
@@ -641,9 +669,19 @@ def send(item):
                 "User-Agent": BOT_UA,
             },
         )
-        success = channel_success and success
+        if channel_success:
+            succeeded += 1
+        else:
+            failed += 1
+            print(f"채널 {channel_id} 전송 실패")
 
-    return destinations > 0 and success
+    item["send_failed"] = failed
+    return succeeded > 0
+
+
+def partial_note(item):
+    failed = item.get("send_failed", 0)
+    return f" (⚠️ {failed}개 채널 전송 실패, 중복 방지를 위해 재전송 안 함)" if failed else ""
 
 
 def youtube_skip_reason(item):
@@ -791,11 +829,12 @@ def main():
                 system_title = normalize(item["title"])
                 sent_titles.append((system_title, item["title"]))
                 seen.append(f"T:{now.isoformat()}|{system_title}|{item['title']}")
-                log.append(f"- 🔧 업데이트 전송: {label}")
+                save_seen(seen)  # 중간에 멈춰도 다시 보내지 않도록 바로 저장
+                log.append(f"- 🔧 업데이트 전송: {label}" + partial_note(item))
             else:
                 seen.remove(item_id)
                 counts["held"] += 1
-                log.append(f"- ⚠️ 디스코드 전송 실패로 보류: {label}")
+                log.append(f"- ⚠️ 모든 채널 전송 실패로 보류: {label}")
             continue
 
         if kind == "official":
@@ -861,13 +900,14 @@ def main():
             sent_count += 1
             sent_titles.append((normalized_title, item["title"]))
             seen.append(f"T:{now.isoformat()}|{normalized_title}|{item['title']}")
+            save_seen(seen)  # 중간에 멈춰도 다시 보내지 않도록 바로 저장
             mark = "📢 공식 전송" if kind == "official" else "▶️ 유튜브 전송"
-            log.append(f"- {mark}: {label}")
+            log.append(f"- {mark}: {label}" + partial_note(item))
         else:
             if item_id in seen:
                 seen.remove(item_id)
             counts["held"] += 1
-            log.append(f"- ⚠️ 디스코드 전송 실패로 보류: {label}")
+            log.append(f"- ⚠️ 모든 채널 전송 실패로 보류: {label}")
 
     save_seen(seen)
 
