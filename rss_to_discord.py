@@ -8,7 +8,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
-# ── 출처 1: 닌텐도 코리아 공식 뉴스 (중복만 아니면 전부 전송) ──
+# ── 출처 1: 닌텐도 코리아 공식 뉴스 (대상 게임·닌텐도 공지만 전송) ──
 OFFICIAL_URL = "https://www.nintendo.com/kr/news"
 OFFICIAL_SOURCE = "닌텐도 코리아 공식"
 OFFICIAL_MAX_AGE_DAYS = 2   # 오늘·어제 날짜 공지만 전송
@@ -101,7 +101,8 @@ def parse_official(html):
             continue
 
         title_m = re.search(r'ncmn-softUnit__name">(.*?)</div>', block, re.S)
-        date_m = re.search(r'(\d{4})\.(\d{2})\.(\d{2})', block)
+        # "2026.11.30" 말고 "2026.12.4"처럼 한 자리 월·일도 있음
+        date_m = re.search(r'(\d{4})\.(\d{1,2})\.(\d{1,2})', block)
         img_m = re.search(r'background-image:url\(([^)]+)\)', block)
 
         if not title_m:
@@ -162,6 +163,10 @@ def parse_youtube(xml_bytes):
         image = thumb.get("url") if thumb is not None else None
         image = image or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
 
+        description = (
+            entry.findtext(f"{MEDIA}group/{MEDIA}description") or ""
+        ).strip()
+
         dt = None
         ts = None
         if published:
@@ -177,6 +182,7 @@ def parse_youtube(xml_bytes):
             "title": title,
             "link": link,
             "image": image,
+            "description": description,
             "ts": ts,
             "dt": dt,
             "source": YOUTUBE_SOURCE,
@@ -345,6 +351,8 @@ DUPLICATE_RULES = (
     "제목의 단어가 같은지만 비교하지 말고 같은 사건인지 판단한다.\n"
     "인물, 사건 종류, 핵심 사실, 발표 내용, 대상이 같으면 중복이다.\n"
     "같은 발표를 공지와 영상으로 각각 알리는 경우도 중복이다.\n"
+    "본체 시스템 업데이트 알림과, 같은 업데이트의 새 기능을 소개하는 공지·영상도 중복이다.\n"
+    "닌텐도 다이렉트 방송과, 그 방송 내용을 정리한 공지도 중복이다.\n"
     "다음은 별개의 소식이다.\n"
     "- 같은 게임이라도 사건 자체가 다른 소식 (출시일 확정과 출시 연기, 새 DLC 공개)\n"
     "- 행사·방송의 일정 예고와, 그 행사에서 실제로 발표된 내용\n"
@@ -352,45 +360,84 @@ DUPLICATE_RULES = (
     "같은 사건인지 애매하면 가장 가까운 번호를 출력한다.\n\n"
 )
 
+GAME_RULES = (
+    "[대상 게임]\n"
+    "아래 두 종류의 게임에 관한 소식만 보낸다. 그 밖의 게임 소식은 전부 L.\n"
+    "1. 닌텐도 독점 게임: 닌텐도가 만들거나 내는 게임과 포켓몬 게임 "
+    "(마리오, 젤다, 포켓몬, 커비, 동물의 숲, 스플래툰, 스매시브라더스, 동키콩, "
+    "메트로이드, 파이어 엠블렘, 제노블레이드, 피크민, 스타폭스 등)\n"
+    "2. 전 세계에서 엄청나게 팔린 초대형 게임: 엘든링, GTA, 콜 오브 듀티, "
+    "몬스터헌터, 마인크래프트, 파이널 판타지, 바이오하자드처럼 "
+    "게임을 잘 모르는 사람도 이름을 아는 수준의 게임\n"
+    "L: 위에 해당하지 않는 게임은 서드파티 독점작이든 인기 인디 게임이든 "
+    "유명 시리즈의 외전이든 전부 L.\n"
+    "애매하면 L.\n\n"
+)
+
 YOUTUBE_RULES = (
     "[중요도 판별]\n"
     "이 영상은 한국닌텐도 공식 유튜브 채널에 새로 올라온 영상이다.\n"
-    "닌텐도 유튜버들에게 바로 알릴 만큼 중요한 영상만 0을 출력한다. 그 밖에는 L.\n"
-    "0 (중요):\n"
-    "- 닌텐도 신작이나 대작의 첫 공개 영상, 발매일·발매 결정 발표 트레일러\n"
-    "- 닌텐도 대형 게임의 유료 추가 콘텐츠(DLC) 첫 공개\n"
-    "- 닌텐도(퍼스트파티) 게임이나 대형 게임의 소개 영상\n"
-    "- 콜 오브 듀티, GTA, 엘든링처럼 게이머 대부분이 아는 대형 서드파티 게임의 "
-    "스위치·스위치 2판 첫 공개·발매 발표 트레일러\n"
+    "먼저 [대상 게임]인지 보고, 대상 게임이 아니면 L.\n"
+    "대상 게임이면 유저가 알림을 보고 '오, 새 소식이네?' 하고 눌러 볼 만한지 판단한다.\n"
+    "0 (대상 게임의 새 소식):\n"
+    "- 새 트레일러 (첫 공개, 2nd·3rd 트레일러, 파이널 트레일러, 발매일 발표, 신규 정보 공개)\n"
+    "- 소개 영상, 발매 소식, 런칭 트레일러\n"
+    "- 업데이트 소개 영상 (Ver. 업데이트, 무료 업데이트, 신규 코스·캐릭터·모드 추가)\n"
+    "- 유료 추가 콘텐츠(DLC), 익스팬션 패스 공개\n"
     "- 닌텐도 다이렉트 같은 발표 방송의 예고\n"
-    "- 새 하드웨어나 한정판·특별 디자인 본체, 컨트롤러, 아미보 공개 "
-    "(애니버서리 에디션, 스페셜 에디션, 세트 등)\n"
-    "L (중요하지 않음):\n"
-    "- 이미 공개된 게임의 플레이 영상, 론치 트레일러, 스토리·캠페인 트레일러\n"
-    "- 중소 게임이나 인디 게임의 트레일러, 소개 영상\n"
-    "- BGM, 음악, 메이킹, 인터뷰, 개발자 소개\n"
+    "- 새 하드웨어나 한정판·특별 디자인 본체, 컨트롤러, 아미보 공개\n"
+    "L (대상 게임이어도 보내지 않음):\n"
+    "- 초대형 서드파티 게임의 플레이·스토리·캠페인 트레일러처럼 이미 알려진 내용의 반복\n"
+    "- BGM, 음악, 메이킹, 인터뷰, 개발자 소개, 오프닝 무비\n"
     "- 사용법, 다운로드 버전 안내 같은 가이드 영상\n"
     "- 콜라보, 이벤트, 굿즈, 체험판 홍보\n"
-    "중요한지 애매하면 L을 출력한다.\n\n"
+    "- '~를 즐겨 보세요'처럼 본체나 기존 게임을 홍보만 하는 영상\n\n"
     "예시 (목록에 같은 사건이 없다고 가정):\n"
+    "별의 커비 월드 비욘드 2nd 트레일러 -> 0\n"
+    "마리오 카트 월드 Ver.1.9.0 업데이트 소개 영상 -> 0\n"
     "콜 오브 듀티: 모던 워페어 4 | Nintendo Switch 2 Trailer -> 0\n"
+    "Nintendo Switch 2 | 몬스터헌터 와일즈 - 런칭 트레일러 -> 0\n"
     "파이어 엠블렘 만자천홍 익스팬션 패스 첫 공개 영상 -> 0\n"
     "Nintendo Switch 2 마리오 카트 월드 스페셜 에디션 본체 공개 -> 0\n"
     "젤다의 전설 시간의 오카리나 소개 영상 -> 0\n"
+    "『드래곤 퀘스트 몬스터즈 4 메마른 나라의 비앙카와 플로라』 파이널 트레일러 -> L\n"
     "[물거품의 유크로니아] 소개 영상 -> L\n"
-    "Dragon's Dogma 2: Dark Arisen - Launch Trailer (한국어) -> L\n"
+    "왈츠앤잼(Waltz and Jam) 발매! -> L\n"
     "'ELDEN RING 빛바랜 자 에디션' 게임 플레이 트레일러 -> L\n"
+    "진화한 Nintendo Switch 2에서 포켓몬 게임을 즐겨 보세요! -> L\n"
     "마리오 카트 월드 BGM 레코딩 영상 「메인 테마」 -> L\n"
     "다운로드 버전 소프트웨어 안내: 본체 저장 메모리 빈 용량을 늘리는 방법 -> L\n\n"
 )
 
+OFFICIAL_RULES = (
+    "[전송 판별]\n"
+    "이 소식은 닌텐도 코리아 홈페이지의 공식 공지다.\n"
+    "0 (보냄):\n"
+    "- [대상 게임]에 관한 공지 (발매, 발매일, 업데이트, DLC, 이벤트, 세트 상품 등)\n"
+    "- 특정 게임과 무관한 닌텐도 공지 (본체·하드웨어, 시스템, Nintendo Switch Online, "
+    "수리·가격·서비스 안내, 닌텐도 행사)\n"
+    "- 닌텐도 e숍 할인·세일 행사 공지 (서드파티 모음 세일이어도 보냄)\n"
+    "L (보내지 않음):\n"
+    "- [대상 게임]이 아닌 게임에 관한 공지\n"
+    "- 여러 서드파티 신작을 모아 소개하는 공지 (e숍 신작 정보 등)\n\n"
+    "예시 (목록에 같은 사건이 없다고 가정):\n"
+    "「Pokémon Pokopia 익스팬션 패스」 제2탄의 최신 정보 공개! -> 0\n"
+    "『별의 커비 월드 비욘드』의 발매가 2027년 3월 4일로 결정되었습니다. -> 0\n"
+    "『Monster Hunter Wilds』 오늘 발매! -> 0\n"
+    "Nintendo Switch 2 / Nintendo Switch 본체의 수리 가격 개정에 대해서 -> 0\n"
+    "『드래곤 퀘스트 몬스터즈 4 메마른 나라의 비앙카와 플로라』 오늘 발매! -> L\n"
+    "소프트웨어 메이커 라인업 세일! -> 0\n"
+    "닌텐도 e숍 신작 소프트웨어 정보 -> L\n\n"
+)
 
-def ai_check(title, recent, kind):
+
+def ai_check(title, recent, kind, description=""):
     """
-    kind: "official"(중복만 판단) 또는 "youtube"(중복 + 중요도)
+    kind: "official" 또는 "youtube" (둘 다 중복 + 전송 여부 판단)
+    description: 유튜브 영상 설명 (중요도 판단 참고용)
     반환값:
     ('dup', 기존 제목): 같은 사건
-    ('low', None): 중요하지 않은 영상
+    ('low', None): 보내지 않을 소식 (대상 게임 아님, 중요하지 않은 영상)
     ('new', None): 보낼 소식
     ('error', None): AI 검사 실패
     """
@@ -406,21 +453,34 @@ def ai_check(title, recent, kind):
         for index, (_, original_title) in enumerate(recent)
     ) or "(없음)"
 
-    if kind == "official":
+    if kind == "direct":
         task = (
             "너는 닌텐도 소식의 엄격한 중복 판별기다.\n"
-            "새 소식은 닌텐도 코리아 홈페이지의 공식 공지다. "
-            "기존 발송 목록에 같은 사건이 있는지만 판단한다.\n\n"
+            "새 소식은 닌텐도 다이렉트 방송 영상이다. "
+            "기존 발송 목록에 같은 방송을 알린 소식이 있는지만 판단한다.\n\n"
             + DUPLICATE_RULES
             + "반드시 아래 중 하나만 출력하라.\n"
             "숫자 = 기존 발송 목록에서 같은 사건인 소식의 번호\n"
             "0 = 새로운 소식\n"
+        )
+    elif kind == "official":
+        task = (
+            "너는 닌텐도 소식의 뉴스 큐레이터이자 엄격한 중복 판별기다.\n"
+            "먼저 중복인지 판단하고, 중복이 아니면 보낼 소식인지 판단한다.\n\n"
+            + DUPLICATE_RULES
+            + GAME_RULES
+            + OFFICIAL_RULES
+            + "반드시 아래 중 하나만 출력하라.\n"
+            "숫자 = 기존 발송 목록에서 같은 사건인 소식의 번호\n"
+            "L = 새롭지만 보내지 않을 소식\n"
+            "0 = 새롭고 보낼 소식\n"
         )
     else:
         task = (
             "너는 닌텐도 전문 유튜버들을 위한 뉴스 큐레이터이자 엄격한 중복 판별기다.\n"
             "먼저 중복인지 판단하고, 중복이 아니면 중요도를 판단한다.\n\n"
             + DUPLICATE_RULES
+            + GAME_RULES
             + YOUTUBE_RULES
             + "반드시 아래 중 하나만 출력하라.\n"
             "숫자 = 기존 발송 목록에서 같은 사건인 소식의 번호\n"
@@ -434,6 +494,9 @@ def ai_check(title, recent, kind):
         f"기존 발송 목록:\n{listing}\n\n"
         f"새 소식 제목:\n{title}\n"
     )
+
+    if description:
+        prompt += f"\n영상 설명 (참고용):\n{description[:300]}\n"
 
     body = json.dumps({
         "model": AI_MODEL,
@@ -465,8 +528,8 @@ def ai_check(title, recent, kind):
         answer = re.sub(r"^[`\s]+|[`\s]+$", "", answer)
 
         if answer.startswith("L"):
-            # 공식 공지는 중요도와 관계없이 전송
-            return ("new", None) if kind == "official" else ("low", None)
+            # 다이렉트는 중요도를 보지 않으므로 L이 나와도 전송
+            return ("new", None) if kind == "direct" else ("low", None)
 
         match = re.match(r"\d+", answer)
 
@@ -696,10 +759,11 @@ def main():
     new_youtube = [i for i in youtube_items if i["id"] not in seen_set]
     new_official.sort(key=lambda item: item["dt"] or min_dt)
     new_youtube.sort(key=lambda item: item["dt"] or min_dt)
-    # 공식 공지를 먼저 처리해서, 같은 소식의 영상은 중복으로 걸러지게 한다
     new_system = [i for i in system_items if i["id"] not in seen_set]
     system_cutoff = now - timedelta(days=SYSTEM_UPDATE_MAX_AGE_DAYS)
-    new_items = new_system + new_official + new_youtube
+    # 같은 소식이면 영상을 우선한다: 영상을 공지보다 먼저 처리해서
+    # 같은 소식의 공지는 중복으로 걸러지게 한다.
+    new_items = new_system + new_youtube + new_official
 
     counts = {
         "old": 0, "rule": 0, "title_dup": 0, "ai_dup": 0, "low": 0, "held": 0,
@@ -723,6 +787,10 @@ def main():
             if send(item):
                 time.sleep(1.5)
                 sent_count += 1
+                # 같은 업데이트를 알리는 공지·영상이 중복으로 걸러지도록 기록
+                system_title = normalize(item["title"])
+                sent_titles.append((system_title, item["title"]))
+                seen.append(f"T:{now.isoformat()}|{system_title}|{item['title']}")
                 log.append(f"- 🔧 업데이트 전송: {label}")
             else:
                 seen.remove(item_id)
@@ -765,26 +833,28 @@ def main():
             )
             continue
 
-        # 다이렉트 본편은 중요도 판단 없이 전송
-        if not is_direct:
-            verdict, ai_match = ai_check(item["title"], sent_titles, kind)
+        # 다이렉트 본편은 중요도 판단 없이 중복만 확인
+        verdict, ai_match = ai_check(
+            item["title"], sent_titles, "direct" if is_direct else kind,
+            item.get("description", ""),
+        )
 
-            if verdict == "error":
-                if item_id in seen:
-                    seen.remove(item_id)
-                counts["held"] += 1
-                log.append(f"- ⚠️ AI 검사 실패로 발송 보류: {label}")
-                continue
+        if verdict == "error":
+            if item_id in seen:
+                seen.remove(item_id)
+            counts["held"] += 1
+            log.append(f"- ⚠️ AI 검사 실패로 발송 보류: {label}")
+            continue
 
-            if verdict == "dup":
-                counts["ai_dup"] += 1
-                log.append(f"- 🤖 AI 중복: {label} ← {ai_match}")
-                continue
+        if verdict == "dup":
+            counts["ai_dup"] += 1
+            log.append(f"- 🤖 AI 중복: {label} ← {ai_match}")
+            continue
 
-            if verdict == "low":
-                counts["low"] += 1
-                log.append(f"- 💤 중요도 낮음: {label}")
-                continue
+        if verdict == "low":
+            counts["low"] += 1
+            log.append(f"- 💤 중요도 낮음: {label}")
+            continue
 
         if send(item):
             time.sleep(1.5)
