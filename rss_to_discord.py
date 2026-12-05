@@ -20,8 +20,11 @@ YOUTUBE_FEED_URL = (
 )
 YOUTUBE_SOURCE = "한국닌텐도 유튜브"
 YOUTUBE_MAX_AGE_HOURS = 24
-# 제목에 이 단어가 있으면 무조건 제외 (광고 영상)
-YOUTUBE_SKIP_WORDS = [r"\bCM\b", "TVCM", "광고", "#shorts"]
+# 제목에 이 단어가 있으면 유튜브·공지 모두 무조건 제외 (CM·광고)
+# CM·CF는 영문자와 붙어 있지 않으면 잡는다: "커비CM", "CM오카리나편", "TV-CM", "CM(Long Ver.)"
+# (대문자만: "30cm", "CMS" 같은 다른 단어는 제외하지 않음)
+AD_PATTERN = re.compile(r"(?<![A-Za-z])(?:CM|CF)(?![A-Za-z])")
+AD_WORDS = re.compile(r"광고|TVCM|TV\s*SPOT|COMMERCIAL", re.IGNORECASE)
 # 다이렉트 본편: "Nintendo Direct 2026.9.9", "젤다의 전설 40주년 Direct 2026.9.8"
 DIRECT_PATTERN = re.compile(r"Direct\s*\d{4}\.\d{1,2}\.\d{1,2}", re.IGNORECASE)
 # 다이렉트 개별 클립: "스타폭스 [Nintendo Direct 2026.9.9]", "... 【... Direct 2026.9.8】"
@@ -391,6 +394,7 @@ YOUTUBE_RULES = (
     "- BGM, 음악, 메이킹, 인터뷰, 개발자 소개, 오프닝 무비\n"
     "- 사용법, 다운로드 버전 안내 같은 가이드 영상\n"
     "- 콜라보, 이벤트, 굿즈, 체험판 홍보\n"
+    "- CM, TV 광고, 광고 영상\n"
     "- '~를 즐겨 보세요'처럼 본체나 기존 게임을 홍보만 하는 영상\n\n"
     "예시:\n"
     "별의 커비 월드 비욘드 2nd 트레일러 -> 0\n"
@@ -419,7 +423,8 @@ OFFICIAL_RULES = (
     "- 닌텐도 e숍 할인·세일 행사 공지 (서드파티 모음 세일이어도 보냄)\n"
     "L (보내지 않음):\n"
     "- [대상 게임]이 아닌 게임에 관한 공지\n"
-    "- 여러 서드파티 신작을 모아 소개하는 공지 (e숍 신작 정보 등)\n\n"
+    "- 여러 서드파티 신작을 모아 소개하는 공지 (e숍 신작 정보 등)\n"
+    "- CM, TV 광고, 광고 영상 공개를 알리는 공지\n\n"
     "예시:\n"
     "「Pokémon Pokopia 익스팬션 패스」 제2탄의 최신 정보 공개! -> 0\n"
     "『별의 커비 월드 비욘드』의 발매가 2027년 3월 4일로 결정되었습니다. -> 0\n"
@@ -684,6 +689,11 @@ def partial_note(item):
     return f" (⚠️ {failed}개 채널 전송 실패, 중복 방지를 위해 재전송 안 함)" if failed else ""
 
 
+def is_ad(title):
+    """CM·광고 소식인지 (유튜브 영상, 공식 공지 공통)."""
+    return bool(AD_PATTERN.search(title) or AD_WORDS.search(title))
+
+
 def youtube_skip_reason(item):
     """규칙으로 바로 거를 유튜브 영상이면 이유를, 아니면 None."""
     title = item["title"]
@@ -691,8 +701,11 @@ def youtube_skip_reason(item):
     if "/shorts/" in item["link"]:
         return "🎞️ 쇼츠"
 
-    if any(re.search(word, title, re.IGNORECASE) for word in YOUTUBE_SKIP_WORDS):
+    if is_ad(title):
         return "📺 CM·광고"
+
+    if "#shorts" in title.lower():
+        return "🎞️ 쇼츠"
 
     if DIRECT_CLIP_PATTERN.search(title):
         return "🎬 다이렉트 개별 영상"
@@ -841,6 +854,11 @@ def main():
             if item["dt"] is None or item["dt"] < official_cutoff:
                 counts["old"] += 1
                 log.append(f"- ⏰ 지난 공지: {label}")
+                continue
+
+            if is_ad(item["title"]):
+                counts["rule"] += 1
+                log.append(f"- 📺 CM·광고 공지: {label}")
                 continue
         else:
             if item["dt"] is None or item["dt"] < youtube_cutoff:
