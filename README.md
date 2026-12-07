@@ -10,7 +10,11 @@
 닌텐도 코리아 공식 소식을 모아서 디스코드 채널에 자동으로 올려주는 봇이에요.
 GitHub Actions에서 돌아가서 서버 없이 24시간 동작해요.
 
-<p align="center"><img src="docs/preview.png" width="620" alt="디스코드 알림 모습: 공식 공지(노랑)·유튜브(빨강)·시스템 업데이트(하늘)" /></p>
+<p align="center">
+  <img src="docs/01-alert-phone.png" width="220" alt="디스코드 알림 모습" />
+  <img src="docs/02-flow-phone.png" width="220" alt="동작 흐름" />
+  <img src="docs/03-log-phone.png" width="220" alt="실행 기록 log.md" />
+</p>
 
 ## 주요 기능
 
@@ -32,7 +36,6 @@ GitHub Actions에서 돌아가서 서버 없이 24시간 동작해요.
 
 ## 동작 방식
 
-<p align="center"><img src="docs/flow.png" width="620" alt="동작 흐름: 5분마다 실행 → 확인 → 거르기 → 디스코드 전송" /></p>
 
 ```
 cron-job.org (5분마다)
