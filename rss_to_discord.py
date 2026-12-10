@@ -33,7 +33,6 @@ DIRECT_CLIP_PATTERN = re.compile(r"[\[【][^\]】]*Direct[^\]】]*[\]】]", re.I
 # ── 출처 3: 본체 시스템 업데이트 (새 버전이 나오면 바로 전송) ──
 SYSTEM_UPDATE_PAGES = [
     ("Nintendo Switch 2", "https://support.nintendo.com/kr/switch2/update/index.html"),
-    ("Nintendo Switch", "https://support.nintendo.com/kr/switch/system_update/index.html"),
 ]
 SYSTEM_UPDATE_SOURCE = "닌텐도 서포트"
 SYSTEM_UPDATE_MAX_AGE_DAYS = 7
