@@ -128,7 +128,9 @@ def parse_official(html):
         href = href.replace("&amp;", "&").strip()
         link = "https://www.nintendo.com" + href if href.startswith("/") else href
         article = re.match(r"/kr/news/article/([A-Za-z0-9]+)", href)
-        item_id = "NK:" + (article.group(1) if article else link)
+        # 기사 밖 링크는 같은 주소가 새 공지에 다시 쓰이기도 해서
+        # (예: 포켓몬코리아 DLC 페이지) 제목까지 넣어 구분한다
+        item_id = "NK:" + article.group(1) if article else f"NL:{link}|{title}"
 
         items.append({
             "id": item_id,
@@ -780,6 +782,15 @@ def main():
             f"- 🆕 닌텐도 공식 뉴스 첫 확인: 공지 {len(official_items)}개를 기록만 함"
         )
         official_items = []
+
+    # 기사 밖 링크 공지의 ID 형식(NL:)을 처음 쓰는 경우: 지금 있는 것은 기록만
+    link_items = [item for item in official_items if item["id"].startswith("NL:")]
+    if link_items and not has_prefix("NL:"):
+        seen.extend(item["id"] for item in link_items)
+        first_lines.append(
+            f"- 🆕 링크 공지 ID 형식 변경: 공지 {len(link_items)}개를 기록만 함"
+        )
+        official_items = [item for item in official_items if item not in link_items]
 
     if youtube_items and not has_prefix("YT:"):
         seen.extend(item["id"] for item in youtube_items)
