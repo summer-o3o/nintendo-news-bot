@@ -43,7 +43,8 @@ VERSION_PATTERN = re.compile(
 
 SEEN_FILE = "seen.json"
 MAX_SEEN = 10000
-SIMILARITY = 0.75
+# 한쪽 제목이 다른 쪽에 통째로 들어있는 확실한 중복만 바로 거르고, 나머지는 AI가 판단
+SIMILARITY = 1.0
 DEDUP_HOURS = 168
 LOG_FILE = "log.md"
 MAX_LOG_LINES = 2000
